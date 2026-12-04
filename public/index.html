@@ -738,8 +738,8 @@ footer p{color:rgba(255,255,255,.35);font-size:.72rem}
     <a href="#reservation" onclick="closeMobileDrawer()" class="drawer-prenota" data-i18n="nav.reserve">Prenota Ora</a>
     <a href="/esperienze.html" onclick="closeMobileDrawer()" data-i18n="nav.experiences">Esperienze</a>
     <a href="/gallery.html" onclick="closeMobileDrawer()" data-i18n="nav.gallery">Galleria</a>
-    <a href="#" onclick="closeMobileDrawer()">Eventi</a>
-    <a href="#" onclick="closeMobileDrawer();openContactSidebar();return false;">Contatti</a>
+    <a href="/eventi" onclick="closeMobileDrawer()" data-i18n="nav.events">Eventi</a>
+    <a href="#" onclick="closeMobileDrawer();openContactSidebar();return false;" data-i18n="nav.contact">Contatti</a>
   </div>
 </div>
 
@@ -989,6 +989,7 @@ footer p{color:rgba(255,255,255,.35);font-size:.72rem}
       <a href="#" onclick="openModal('terms');return false;">Termini e Condizioni</a>
       <a href="/menu.html" data-i18n="footer.menu">Menu</a>
       <a href="/gallery.html">Galleria</a>
+      <a href="/eventi" data-i18n="nav.events">Eventi</a>
       <a href="javascript:void(0)" onclick="openAdminLogin()">Admin</a>
     </nav>
     <p style="font-size:.72rem;color:rgba(255,255,255,.35)">&copy; 2025 Antico Frantoio &middot; Tree Legs and More S.r.l. &middot; P.IVA 10428621212 &middot; Via degli Aranci 33, 80067 Sorrento (NA)</p>
@@ -1264,6 +1265,8 @@ const translations = {
     'deposit.info':'La caparra di <strong>€{amount}</strong> è richiesta per questa data.',
     'gdpr.text':'Acconsento al trattamento dei dati personali ai sensi del GDPR. ','privacy.link':'Privacy Policy',
     'form.submit':'Conferma Prenotazione','form.submitting':'Invio in corso...',
+    'form.error':'Non siamo riusciti a registrare la prenotazione. Riprova tra qualche minuto o chiamaci al +39 081 807 22 00.',
+    'payment.unavailable':'Pagamento online non disponibile al momento: la prenotazione è registrata, la caparra potrà essere versata al ristorante.',
     'valid.name':'Inserisci il tuo nome','valid.email':'Email non valida',
     'valid.phone':'Numero non valido','valid.date':'Seleziona una data',
     'valid.time':'Seleziona un orario','valid.gdpr':'Il consenso è obbligatorio',
@@ -1311,6 +1314,8 @@ const translations = {
     'deposit.info':'A deposit of <strong>€{amount}</strong> is required for this date.',
     'gdpr.text':'I consent to the processing of my personal data under GDPR. ','privacy.link':'Privacy Policy',
     'form.submit':'Confirm Reservation','form.submitting':'Submitting...',
+    'form.error':'We could not register your reservation. Please try again in a few minutes or call us at +39 081 807 22 00.',
+    'payment.unavailable':'Online payment is currently unavailable: your reservation is registered and the deposit can be paid at the restaurant.',
     'valid.name':'Please enter your name','valid.email':'Invalid email','valid.phone':'Invalid phone',
     'valid.date':'Please select a date','valid.time':'Please select a time slot','valid.gdpr':'Consent is required',
     'confirm.heading':'Reservation Confirmed','confirm.sub':'We look forward to welcoming you',
@@ -2065,12 +2070,13 @@ document.getElementById('reservation-form').addEventListener('submit',async func
     if(!res.ok)throw new Error(data.error||'Server error');
     currentBookingData={id:data.booking.id,date,time:selectedTime,name:payload.name,email:payload.email,phone:payload.phone,adults,children,infants,notes:payload.notes,status:data.booking.status,deposit:depositRequired,depositPaid:false};
     btn.disabled=false;spinner.style.display='none';btn.querySelector('[data-i18n]').textContent=t('form.submit');
-    if(data.requiresPayment&&data.stripeUrl)window.location.href=data.stripeUrl;
-    else if(payDeposit)showPaymentRedirect();else showConfirmation();
+    if(data.stripeUrl){window.location.href=data.stripeUrl;return;}
+    if(payDeposit)showToast(t('payment.unavailable'),'error');
+    showConfirmation();
   } catch(err) {
-    currentBookingData={id:'B'+Date.now().toString().slice(-4),date,time:selectedTime,name:payload.name,email:payload.email,phone:payload.phone,adults,children,infants,notes:payload.notes,status:'confirmed',deposit:depositRequired,depositPaid:false};
+    // Il server non ha registrato la prenotazione: NON mostrare una conferma finta
     btn.disabled=false;spinner.style.display='none';btn.querySelector('[data-i18n]').textContent=t('form.submit');
-    if(payDeposit)showPaymentRedirect();else showConfirmation();
+    showToast(t('form.error'),'error');
   }
 });
 
@@ -2092,11 +2098,11 @@ function showPaymentRedirect(){
   document.getElementById('payment-amount-text').textContent=`${currentBookingData.name} · ${fmtDate(currentBookingData.date)} ${fmtTime(currentBookingData.time)} · €${currentBookingData.adults*depositAmount}`;
   window.scrollTo({top:0,behavior:'smooth'});
 }
-async function simulateStripeCheckout(){
-  document.querySelector('.stripe-btn').textContent='⏳ Reindirizzamento...';
-  await new Promise(r=>setTimeout(r,1200));
-  document.getElementById('payment-redirect').style.display='none';
-  currentBookingData.depositPaid=true;showConfirmation();
+function simulateStripeCheckout(){
+  // Nessun pagamento simulato: si paga solo tramite il link Stripe reale fornito dal server
+  if(currentBookingData&&currentBookingData.stripeUrl){window.location.href=currentBookingData.stripeUrl;return;}
+  showToast(t('payment.unavailable'),'error');
+  skipPayment();
 }
 function skipPayment(){document.getElementById('payment-redirect').style.display='none';showConfirmation();}
 function resetForm(){
@@ -3076,7 +3082,7 @@ async function deleteSpecialHours(id){if(!confirm('Rimuovere?'))return;await adm
 async function sendReminders(){
   const el=document.getElementById('reminder-result');
   if(el)el.textContent='⏳ Invio in corso...';
-  try{const res=await adminFetch('/api/reminders/send',{method:'POST',headers:{'x-reminder-secret':'frantoio-reminders-2025'}});const data=await res.json();if(el)el.textContent=`✓ ${data.remindersSent} promemoria inviati.`;showToast(`${data.remindersSent} promemoria ✓`);}
+  try{const res=await adminFetch('/api/reminders/send',{method:'POST'});const data=await res.json();if(!res.ok){if(el)el.textContent='Errore: invio non autorizzato o non riuscito.';showToast('Invio promemoria non riuscito','error');return;}if(el)el.textContent=`✓ ${data.remindersSent} promemoria inviati.`;showToast(`${data.remindersSent} promemoria ✓`);}
   catch(e){if(el)el.textContent='Errore.';}
 }
 
@@ -3800,12 +3806,12 @@ try {
   }
 })();
 </script>
-  </script>
 <script>
+// Link "Eventi": porta a /events se la lingua attiva è l'inglese, altrimenti a /eventi
 document.querySelectorAll('a[data-i18n="nav.events"]').forEach(function (a) {
   a.addEventListener('click', function () {
-    var lang = (document.documentElement.lang || localStorage.getItem('lang') || 'it').toLowerCase();
-    a.href = lang.indexOf('en') === 0 ? '/events' : '/eventi';
+    var current = (typeof lang !== 'undefined' && lang) ? lang : (document.documentElement.lang || 'it');
+    a.href = String(current).toLowerCase().indexOf('en') === 0 ? '/events' : '/eventi';
   });
 });
 </script>
