@@ -3800,8 +3800,15 @@ try {
   }
 })();
 </script>
+  </script>
+<script>
+document.querySelectorAll('a[data-i18n="nav.events"]').forEach(function (a) {
+  a.addEventListener('click', function () {
+    var lang = (document.documentElement.lang || localStorage.getItem('lang') || 'it').toLowerCase();
+    a.href = lang.indexOf('en') === 0 ? '/events' : '/eventi';
+  });
+});
+</script>
 </body>
 </html>
 
-</body>
-</html>
